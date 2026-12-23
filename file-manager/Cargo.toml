@@ -1,6 +1,6 @@
 [package]
 name = "file-manager"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Local duplicate finder and file manager (scanner + web UI) in one executable"
 
@@ -14,4 +14,4 @@ serde_json = "1"
 tiny_http = "0.12"
 form_urlencoded = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif", "tiff"] }
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_LegacyWindowsEnvironmentFeatures"] }
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_LegacyWindowsEnvironmentFeatures", "Win32_UI_WindowsAndMessaging"] }

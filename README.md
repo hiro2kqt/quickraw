@@ -37,7 +37,7 @@ file-manager.exe                    # open the UI at http://localhost:8765
 - **Junk files**: Capture One / Lightroom caches, macOS `._` files, temp and empty files, camera sidecars. Tick categories, press Clean.
 - **Delete / D** deletes the selected photos and every identical copy. Each file is re-checked against the scan (size, mtime, content sample) right before deletion.
 
-The default scan root is set in `file-manager/src/main.rs` (`DEFAULT_ROOT`).
+On first start the UI asks which folder or drive to scan; **Change folder** switches to another one and **Refresh DB** rescans the current one. The lists always show one folder at a time.
 
 ## fiv
 

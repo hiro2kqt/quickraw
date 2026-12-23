@@ -17,22 +17,39 @@ use std::time::{Instant, UNIX_EPOCH};
 const MIN_DUP_SIZE: i64 = 100 * 1024;
 const SAMPLE: u64 = 256 * 1024;
 
-/// Rules for picking the default KEEP copy: lower score = preferred.
-/// (lowercase path substring, score added)
+/// Rules for picking the default KEEP copy: lower score = preferred
+/// (lowercase path substring, score added). Generic on purpose: caches, card dumps
+/// and "copy" names lose; on a tie the shorter path wins.
 const KEEP_RULES: &[(&str, i64)] = &[
-    (r"\videoedit\germany\", -50), // active project folder
-    (r"\new folder (5)\", -20),
-    (r"\new folder (3)\", -10),
     (r"\captureone\cache\", 40), // cache, regenerated automatically
-    (r"\datasd\", 30),           // raw SD card dump
-    (r"\dortmund\new folder (2)\dcim\", 30),
+    (r"\dcim\", 20),              // straight off a memory card
     (" - copy", 20),
+    (" (1).", 15),
     (r"\copy", 10),
+    (r"\backup", 10),
 ];
 
-/// If a removed copy lives under one of these folders the group is tier B
-/// (needs review); otherwise tier A (safe).
-const REVIEW_ROOTS: &[&str] = &[r"\videoedit\germany\"];
+/// Folders holding editing work (Capture One sessions, Lightroom/darktable/RawTherapee/DxO
+/// sidecars). A group whose REMOVE copy sits in such a folder is tier B (review first),
+/// because removing it could orphan those edits; everything else is tier A.
+fn edited_folders(con: &rusqlite::Connection) -> Res<std::collections::HashSet<String>> {
+    let mut out = std::collections::HashSet::new();
+    let mut st = con.prepare(
+        "SELECT path, folder FROM files WHERE present=1 AND (lower(path) LIKE '%\\captureone\\%'
+         OR ext IN ('.xmp', '.cos', '.pp3', '.dop', '.on1'))",
+    )?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    for r in rows {
+        let (path, folder) = r?;
+        let lp = path.to_lowercase();
+        match lp.find(r"\captureone\") {
+            // the photos live in the folder that holds the CaptureOne directory
+            Some(i) => out.insert(path[..i].to_lowercase()),
+            None => out.insert(folder.to_lowercase()),
+        };
+    }
+    Ok(out)
+}
 
 const KINDS: &[(&str, &[&str])] = &[
     ("raw", &[".arw", ".raf", ".dng", ".cr2", ".cr3", ".nef", ".orf", ".rw2"]),
@@ -154,7 +171,12 @@ pub fn run(home: &Path, root: &str) -> Res<()> {
 
 /// Scan, reporting each progress line to `log` (used by the UI's Refresh DB button).
 pub fn run_with(home: &Path, root: &str, log: &dyn Fn(String)) -> Res<()> {
+    if !Path::new(root).is_dir() {
+        return Err(format!("not a folder: {root}").into());
+    }
     let root = root.trim_end_matches('\\').to_string();
+    // "G:" alone means the current directory of drive G; the drive root is "G:\"
+    let walk_root = if root.ends_with(':') { format!("{root}\\") } else { root.clone() };
     let like = format!("{}\\%", root);
     let mut con = db::open(home)?;
     db::migrate(&con)?;
@@ -176,7 +198,7 @@ pub fn run_with(home: &Path, root: &str, log: &dyn Fn(String)) -> Res<()> {
     if let Some(d) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_string_lossy().into_owned())) {
         skip.push(d);
     }
-    let files = walk(&root, &skip);
+    let files = walk(&walk_root, &skip);
     let gone;
     {
         let tx = con.transaction()?;
@@ -198,6 +220,9 @@ pub fn run_with(home: &Path, root: &str, log: &dyn Fn(String)) -> Res<()> {
         }
         // only files that were present last time and are gone now
         gone = tx.execute("UPDATE files SET present=0 WHERE path LIKE ? AND seen_at<>? AND present=1", params![like, now])?;
+        // the database describes one folder at a time: files of a previously scanned folder
+        // drop out of every view (their hashes stay cached in case that folder is scanned again)
+        tx.execute("UPDATE files SET present=0 WHERE path NOT LIKE ? AND present=1", params![like])?;
         tx.commit()?;
     }
     log(format!("[1/3] Inventory: {} files ({gone} gone since last scan) - {:.0}s", files.len(), t0.elapsed().as_secs_f64()));
@@ -262,6 +287,7 @@ pub fn run_with(home: &Path, root: &str, log: &dyn Fn(String)) -> Res<()> {
         r.collect::<Result<_, _>>()?
     };
     let root_chars = root.chars().count() + 1;
+    let edited = edited_folders(&tx)?;
     for (h, size) in &groups {
         let mut mem: Vec<(i64, String, String)> = {
             let mut st = tx.prepare_cached("SELECT id,path,kind FROM files WHERE present=1 AND hash=?")?;
@@ -279,14 +305,7 @@ pub fn run_with(home: &Path, root: &str, log: &dyn Fn(String)) -> Res<()> {
             }
         }
         let rm: Vec<&(i64, String, String)> = mem.iter().filter(|m| m.0 != default.0).collect();
-        let tier = if rm.iter().any(|m| {
-            let lp = m.1.to_lowercase();
-            REVIEW_ROOTS.iter().any(|r| lp.contains(r))
-        }) {
-            "B"
-        } else {
-            "A"
-        };
+        let tier = if rm.iter().any(|m| edited.contains(&dirname(&m.1).to_lowercase())) { "B" } else { "A" };
         let rel = |p: &str| -> String { dirname(p).chars().skip(root_chars).collect() };
         let keep_rel = rel(&default.1);
         let section = format!("{}  →  {}", rel(&rm[0].1), if keep_rel.is_empty() { ".".into() } else { keep_rel });

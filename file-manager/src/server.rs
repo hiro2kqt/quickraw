@@ -29,8 +29,16 @@ struct ScanState {
 }
 static SCAN: Mutex<ScanState> = Mutex::new(ScanState { running: false, lines: Vec::new(), error: None, finished_at: 0 });
 
-/// Start a rescan of the scanned root in the background (no-op if one is running).
-fn start_rescan(home: PathBuf) -> Value {
+/// Scan `root` (or, when empty, the folder scanned last time) in the background.
+/// No-op if a scan is already running.
+fn start_rescan(home: PathBuf, root: String) -> Value {
+    let root = if root.trim().is_empty() { db::open(&home).map(|c| meta(&c, "root")).unwrap_or_default() } else { root };
+    if root.is_empty() {
+        return json!({"started": false, "error": "choose a folder to scan first"});
+    }
+    if !std::path::Path::new(&root).is_dir() {
+        return json!({"started": false, "error": format!("not a folder: {root}")});
+    }
     {
         let mut st = SCAN.lock().unwrap();
         if st.running {
@@ -41,8 +49,6 @@ fn start_rescan(home: PathBuf) -> Value {
     std::thread::spawn(move || {
         // no moves or deletes while the database is being rebuilt
         let _g = MOVE_LOCK.lock().unwrap();
-        let root = db::open(&home).map(|c| meta(&c, "root")).unwrap_or_default();
-        let root = if root.is_empty() { crate::DEFAULT_ROOT.to_string() } else { root };
         let res = crate::scan::run_with(&home, &root, &|line| SCAN.lock().unwrap().lines.push(line));
         let mut st = SCAN.lock().unwrap();
         st.running = false;
@@ -65,9 +71,7 @@ struct Ctx {
 type Query = HashMap<String, String>;
 
 pub fn run(home: &Path, open_browser: bool) -> Res<()> {
-    if !home.join("files.db").exists() {
-        return Err(format!("files.db not found in {} - run `file-manager.exe scan` first.", home.display()).into());
-    }
+    // creates an empty database on first start; the UI then asks which folder to scan
     db::migrate(&db::open(home)?)?;
     let ctx = Arc::new(Ctx { home: home.to_path_buf(), thumbs: home.join("thumbs") });
     std::fs::create_dir_all(&ctx.thumbs)?;
@@ -191,12 +195,16 @@ fn handle(ctx: &Ctx, mut rq: Request) {
         };
     }
     if *rq.method() == Method::Post {
-        if path == "/api/rescan" {
-            return send_json(rq, &start_rescan(ctx.home.clone()), 200);
-        }
         let mut body = String::new();
         let _ = rq.as_reader().read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+        if path == "/api/rescan" {
+            let root = body["root"].as_str().unwrap_or("").to_string();
+            return send_json(rq, &start_rescan(ctx.home.clone(), root), 200);
+        }
+        if path == "/api/pick_folder" {
+            return send_json(rq, &json!({"path": crate::pick::folder()}), 200);
+        }
         let res = db::open(&ctx.home).and_then(|con| post(&con, &path, &body));
         return match res {
             Ok((v, code)) => send_json(rq, &v, code),

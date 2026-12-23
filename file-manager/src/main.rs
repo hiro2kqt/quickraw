@@ -1,7 +1,7 @@
 //! File Manager: duplicate finder + local web UI, in one executable.
 //!
 //!   file-manager.exe                 start the UI and open it in the browser
-//!   file-manager.exe scan [ROOT]     scan ROOT (default: G:\New folder) into files.db
+//!   file-manager.exe scan FOLDER     scan FOLDER into files.db
 //!   file-manager.exe serve [--no-open]
 //!
 //! files.db and the thumbs/ cache live next to the executable
@@ -11,6 +11,7 @@ mod db;
 mod delete;
 mod junk;
 mod preview;
+mod pick;
 mod reveal;
 mod scan;
 mod server;
@@ -18,7 +19,6 @@ mod wincache;
 
 use std::path::PathBuf;
 
-pub const DEFAULT_ROOT: &str = r"G:\New folder";
 pub const DEFAULT_PORT: u16 = 8765;
 
 /// Port to listen on (override with FM_PORT).
@@ -41,21 +41,16 @@ fn main() {
     let home = home_dir();
     let res = match args.first().map(|s| s.as_str()) {
         Some("scan") => {
-            let root = args.get(1).map(|s| s.as_str()).unwrap_or(DEFAULT_ROOT);
-            scan::run(&home, root)
-        }
-        Some("serve") => server::run(&home, !args.iter().any(|a| a == "--no-open")),
-        // double-click: scan first if there is no database yet, then open the UI
-        None => {
-            if home.join("files.db").exists() {
-                server::run(&home, true)
-            } else {
-                println!("No files.db yet - scanning {DEFAULT_ROOT} first...");
-                scan::run(&home, DEFAULT_ROOT).and_then(|_| server::run(&home, true))
+            match args.get(1) {
+                Some(root) => scan::run(&home, root),
+                None => Err("give the folder to scan, e.g. file-manager.exe scan \"D:\\Photos\"".into()),
             }
         }
+        Some("serve") => server::run(&home, !args.iter().any(|a| a == "--no-open")),
+        // double-click: open the UI; with no database yet it asks which folder to scan
+        None => server::run(&home, true),
         Some("-h") | Some("--help") | Some(_) => {
-            println!("Usage:\n  file-manager.exe                 start the UI\n  file-manager.exe scan [ROOT]     scan ROOT into files.db (default: {DEFAULT_ROOT})\n  file-manager.exe serve [--no-open]");
+            println!("Usage:\n  file-manager.exe                 start the UI\n  file-manager.exe scan FOLDER     scan FOLDER into files.db\n  file-manager.exe serve [--no-open]");
             Ok(())
         }
     };

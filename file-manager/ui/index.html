@@ -96,7 +96,7 @@ td.path{word-break:break-all}
 #lb.on{display:flex}
 #lb img,#lb video{max-width:94vw;max-height:86vh}
 #lb .cap{color:var(--mute);font-size:12px;max-width:90vw;word-break:break-all;text-align:center}
-#toast{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#2a2d33;border:1px solid #3a3d44;padding:9px 14px;border-radius:8px;display:none;z-index:10;max-width:80vw}
+#toast{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#2a2d33;border:1px solid #3a3d44;padding:9px 14px;border-radius:8px;display:none;z-index:60;max-width:80vw}
 .empty{color:var(--mute);padding:40px;text-align:center;grid-column:1/-1}
 .loc{flex:none;background:none;border:none;padding:0 2px;margin-left:auto;color:var(--mute);line-height:0;cursor:pointer;opacity:.7}
 .loc:hover{color:var(--text);opacity:1}
@@ -140,12 +140,25 @@ button.big{font-size:15px;padding:10px 22px;border-radius:8px;font-weight:600}
 .jr .jn{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jr .jf{flex:1;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jr .js{flex:none;color:var(--mute);font-variant-numeric:tabular-nums}
+#welcome{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:var(--bg)}
+#welcome.on{display:flex}
+#welcome .box{max-width:460px;text-align:center;line-height:1.5}
+#welcome h2{margin:0 0 8px}
+#btnFolder{white-space:nowrap;flex:none}
+#btnWelcome{padding:8px 18px}
+#welcome p{color:var(--mute);margin:0 0 18px}
 </style>
 </head>
 <body>
+<div id="welcome"><div class="box">
+  <h2>Choose a folder to scan</h2>
+  <p>Pick a folder or a whole drive with your photos and videos. Scanning only reads files: nothing is moved or deleted until you approve it.</p>
+  <button class="primary" id="btnWelcome">Choose folder…</button>
+</div></div>
 <div class="app">
   <header>
     <h1>File Manager</h1><span class="root" id="root"></span>
+    <button id="btnFolder" title="Choose another folder or drive to scan">Change folder</button>
     <div class="stats" id="stats"></div>
     <div class="spacer"></div>
     <button id="btnRescan" title="Rescan the folder: picks up files you added, moved or deleted yourself. Your KEEP/REMOVE choices are kept.">Refresh DB</button>
@@ -237,7 +250,7 @@ const api = (u,o) => fetch(u,o).then(r=>r.json());
 const post = (u,b) => api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 function toast(t,ms=3500){const e=$('#toast');e.innerHTML=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',ms)}
 const IMGK = new Set(['raw','image']);
-const TIER_TIP = {A:'Safe to remove', B:'Inside the germany project: review before approving'};
+const TIER_TIP = {A:'Safe to remove', B:'The REMOVE copy sits next to editing files (Capture One, Lightroom .xmp, ...): review before approving'};
 
 function preview(f, size=360){
   if(IMGK.has(f.kind)) return `<img loading="lazy" src="/thumb/${f.id}?s=${size}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'${esc(f.ext)}'}))">`;
@@ -262,7 +275,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#lb').onclick()})
 
 // ---------------- stats
 async function loadStats(){
-  const s=await api('/api/stats'); ROOT=s.root; $('#root').textContent=s.root;
+  const s=await api('/api/stats'); ROOT=s.root; $('#root').textContent=s.root||'No folder scanned yet';
+  $('#welcome').classList.toggle('on', !s.root && !scanTimer);
   const ap=s.tiers.reduce((a,t)=>a+(t.approved_bytes||0),0);
   $('#stats').innerHTML=`
     <div class="stat"><b>${GB(s.bytes)}</b><span>${s.files.toLocaleString()} files</span></div>
@@ -555,7 +569,21 @@ async function pollScan(){
   toast(`Database refreshed · ${esc(inv)} · ${esc(grp)}`,8000);
   refreshAll();
 }
-$('#btnRescan').onclick=async()=>{ await post('/api/rescan',{}); pollScan() };
+async function rescan(root){
+  const r=await post('/api/rescan',{root});
+  if(r.error){ toast('Cannot scan: '+esc(r.error),8000); return }
+  $('#welcome').classList.remove('on'); pollScan();
+}
+async function chooseFolder(){
+  const r=await post('/api/pick_folder',{});
+  if(!r.path) return;
+  if(ROOT && r.path.toLowerCase()!==ROOT.toLowerCase() &&
+     !confirm(`Scan ${r.path}?\n\nThe lists will show this folder instead of ${ROOT}. Scanning only reads files.`)) return;
+  rescan(r.path);
+}
+$('#btnRescan').onclick=()=>rescan('');
+$('#btnFolder').onclick=chooseFolder;
+$('#btnWelcome').onclick=chooseFolder;
 api('/api/rescan_status').then(st=>{ if(st.running) pollScan() });
 
 // ---------------- junk files
