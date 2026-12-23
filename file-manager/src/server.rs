@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 const INDEX_HTML: &str = include_str!("../ui/index.html");
-const STAGING_NAME: &str = "_to_delete";
-static MOVE_LOCK: Mutex<()> = Mutex::new(());
+pub(crate) const STAGING_NAME: &str = "_to_delete";
+pub(crate) static MOVE_LOCK: Mutex<()> = Mutex::new(());
 
 /// State of a rescan started from the UI ("Refresh DB").
 struct ScanState {
@@ -181,6 +181,8 @@ fn handle(ctx: &Ctx, mut rq: Request) {
                 "/api/thumbcache" => crate::wincache::status()?,
                 "/api/junk/files" => junk::files(&con, &q(&qs, "cat"), &q(&qs, "q"), num(&qs, "limit", 300), num(&qs, "offset", 0))?,
                 "/api/tree" => q_tree(&con)?,
+                "/api/dup_folders" => crate::folders::list(&con)?,
+                "/api/dup_folder" => crate::folders::detail(&con, &q(&qs, "folder"))?,
                 "/api/files" => q_files(&con, &qs)?,
                 "/api/groups" => q_groups(&con, &qs)?,
                 "/api/sections" => q_sections(&con, &qs)?,
@@ -313,8 +315,13 @@ fn pair(con: &Connection, sql: &str) -> Res<Value> {
 fn q_stats(con: &Connection) -> Res<Value> {
     let (files, bytes): (i64, i64) =
         con.query_row("SELECT count(*), coalesce(sum(size),0) FROM files WHERE present=1", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    let (groups, dup_bytes): (i64, i64) =
-        con.query_row("SELECT count(*), coalesce(sum(size*(copies-1)),0) FROM dup_groups", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    // live count of copies still on disk, so cleaning shows up before the next rescan
+    let (groups, dup_bytes): (i64, i64) = con.query_row(
+        "SELECT count(*), coalesce(sum(size*(n-1)),0) FROM (SELECT g.size, (SELECT count(*) FROM dup_members m
+           JOIN files f ON f.id=m.file_id WHERE m.group_id=g.id AND f.present=1) n FROM dup_groups g) WHERE n>1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     Ok(json!({
         "root": meta(con, "root"),
         "scanned_at": meta(con, "scanned_at").parse::<i64>().unwrap_or(0),
@@ -491,7 +498,7 @@ fn q_sections(con: &Connection, qs: &Query) -> Res<Value> {
 }
 
 // ------------------------------------------------------------------ actions
-fn staging_path(src: &str) -> String {
+pub(crate) fn staging_path(src: &str) -> String {
     // "G:\a\b.jpg" -> "G:\_to_delete\a\b.jpg"
     let (drive, rest) = if src.as_bytes().get(1) == Some(&b':') { src.split_at(2) } else { ("", src) };
     format!("{drive}\\{STAGING_NAME}\\{}", rest.trim_start_matches('\\'))
@@ -522,28 +529,34 @@ fn do_move(con: &Connection) -> Res<Value> {
             skipped.push((src, "file missing or changed".into()));
             continue;
         }
-        let dst = staging_path(&src);
-        if Path::new(&dst).exists() {
-            skipped.push((src, "destination already exists".into()));
+        if let Err(e) = stage(con, id, &src, size, &format!("duplicate of {kpath}"), batch)? {
+            skipped.push((src, e));
             continue;
         }
-        // same drive -> a rename, no data is copied
-        let r = std::fs::create_dir_all(dirname(&dst)).and_then(|_| std::fs::rename(&src, &dst));
-        if let Err(e) = r {
-            skipped.push((src, e.to_string()));
-            continue;
-        }
-        con.execute("UPDATE files SET present=0, moved_to=? WHERE id=?", params![dst, id])?;
-        con.execute(
-            "INSERT INTO actions(ts,action,src,dst,size,note,batch) VALUES(?,?,?,?,?,?,?)",
-            params![db::now(), "move", src, dst, size, format!("duplicate of {kpath}"), batch],
-        )?;
         ok += 1;
         moved_b += size;
     }
     let n = skipped.len();
     skipped.truncate(50);
     Ok(json!({"moved": ok, "bytes": moved_b, "skipped": skipped, "skipped_count": n, "batch": batch}))
+}
+
+/// Move one file to <drive>\_to_delete (same drive: a rename, no data copied) and log it
+/// under `batch`, so Undo last move can put it back. Inner Err: why the file was skipped.
+pub(crate) fn stage(con: &Connection, id: i64, src: &str, size: i64, note: &str, batch: i64) -> Res<Result<(), String>> {
+    let dst = staging_path(src);
+    if Path::new(&dst).exists() {
+        return Ok(Err("destination already exists".into()));
+    }
+    if let Err(e) = std::fs::create_dir_all(dirname(&dst)).and_then(|_| std::fs::rename(src, &dst)) {
+        return Ok(Err(e.to_string()));
+    }
+    con.execute("UPDATE files SET present=0, moved_to=? WHERE id=?", params![dst, id])?;
+    con.execute(
+        "INSERT INTO actions(ts,action,src,dst,size,note,batch) VALUES(?,?,?,?,?,?,?)",
+        params![db::now(), "move", src, dst, size, note, batch],
+    )?;
+    Ok(Ok(()))
 }
 
 fn do_undo(con: &Connection) -> Res<Value> {
@@ -708,6 +721,11 @@ fn post(con: &Connection, path: &str, body: &Value) -> Res<(Value, u16)> {
             Ok((json!({"folders": reveal::reveal_many(&paths)}), 200))
         }
         "/api/move_approved" => Ok((do_move(con)?, 200)),
+        "/api/clean_folder" => {
+            let _g = MOVE_LOCK.lock().unwrap();
+            let folder = body["folder"].as_str().unwrap_or("");
+            Ok((crate::folders::clean(con, folder, body["mode"].as_str().unwrap_or(""))?, 200))
+        }
         "/api/thumbcache/clear" => Ok((crate::wincache::clear()?, 200)),
         "/api/undo_last" => Ok((do_undo(con)?, 200)),
         "/api/delete" => {

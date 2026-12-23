@@ -35,6 +35,16 @@ main{min-height:0}
 .view.on{display:grid}
 #v-dup,#v-files{grid-template-columns:330px 1fr}
 #v-junk{grid-template-columns:1fr}
+#v-dfold{grid-template-columns:420px 1fr}
+.dfh{padding:14px 16px;border-bottom:1px solid var(--line)}
+.dfh h2{margin:0 0 4px;font-size:15px;word-break:break-all}
+.dfh .info{color:var(--mute)}
+.dfh .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.dfk{margin-top:10px;font-size:12px;color:var(--mute)}
+.dfk div{word-break:break-all}
+.dfk b{color:var(--keep);font-weight:500}
+.full{font-size:10px;font-weight:700;padding:0 5px;border-radius:3px;background:#4a2321;color:var(--rm)}
+.jr .jk{flex:1;color:var(--keep);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 aside{border-right:1px solid var(--line);overflow:auto;background:var(--panel)}
 .content{display:grid;grid-template-rows:auto 1fr;min-height:0}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
@@ -168,6 +178,7 @@ button.big{font-size:15px;padding:10px 22px;border-radius:8px;font-weight:600}
   </header>
   <nav>
     <button data-v="dup" class="on">Duplicates</button>
+    <button data-v="dfold">Duplicate folders</button>
     <button data-v="files">Browse files</button>
     <button data-v="junk">Junk files</button>
     <button data-v="log">History</button>
@@ -189,6 +200,22 @@ button.big{font-size:15px;padding:10px 22px;border-radius:8px;font-weight:600}
           <button id="bulkOff">Unapprove all filtered</button>
         </div>
         <div class="scroll" id="dupScroll"><div class="grid" id="groups"></div><button class="more" id="moreG">Load more</button></div>
+      </div>
+    </section>
+
+    <section class="view" id="v-dfold">
+      <aside>
+        <div class="toolbar">
+          <input type="search" id="dfQ" placeholder="Filter folders…" style="width:100%">
+          <label title="Only folders where every file has an identical copy somewhere else"><input type="checkbox" id="dfFull"> 100% duplicate only</label>
+          <label title="Hide a parent folder when one of its subfolders already holds all of its duplicates"><input type="checkbox" id="dfNest" checked> hide redundant parents</label>
+          <span class="info" id="dfInfo"></span>
+        </div>
+        <div id="dfList"></div>
+      </aside>
+      <div class="content" style="grid-template-rows:auto 1fr">
+        <div class="dfh" id="dfHead"><div class="info">Folders whose files also exist in another place. Pick one to see what a clean would remove and where the copies stay.</div></div>
+        <div class="scroll"><div class="jlist" id="dfFiles"></div></div>
       </div>
     </section>
 
@@ -668,9 +695,62 @@ document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(
   const v=$('#v-'+b.dataset.v); v.classList.add('on'); if(b.dataset.v==='log'){v.style.display='block';loadLog()}
   if(b.dataset.v==='files'&&!filesLoaded){filesLoaded=true;loadTree().then(()=>loadFiles(true))}
   if(b.dataset.v==='junk'&&!junkLoaded){junkLoaded=true;loadJunk()}
+  if(b.dataset.v==='dfold'&&!dfLoaded){dfLoaded=true;loadDF()}
   selBar(''); ({dup:gSel,files:fSel,junk:jSel})[b.dataset.v]?.apply()};
 
-async function refreshAll(){await loadStats();loadSecs();loadGroups(true);if(filesLoaded){loadTree();loadFiles(true)}if(junkLoaded)loadJunk()}
+// ---------------- duplicate folders (clean a whole folder at once)
+let DF=[], dfCur='', dfLoaded=false;
+async function loadDF(){
+  DF=await api('/api/dup_folders'); renderDF();
+  if(dfCur && !DF.some(f=>f.folder===dfCur)){ dfCur=''; $('#dfHead').innerHTML='<div class="info">Folder is clean.</div>'; $('#dfFiles').innerHTML='' }
+  else if(dfCur) openDF(dfCur);
+}
+function renderDF(){
+  const q=$('#dfQ').value.toLowerCase(), full=$('#dfFull').checked, nest=$('#dfNest').checked;
+  const hide=new Set();
+  if(nest){ const by=new Map(DF.map(f=>[f.folder.toLowerCase(),f]));
+    for(const f of DF){ let d=f.folder.toLowerCase();
+      while(d.lastIndexOf('\\')>0){ d=d.slice(0,d.lastIndexOf('\\')); const a=by.get(d);
+        if(a && a.rm_files===f.rm_files && a.rm_bytes===f.rm_bytes) hide.add(a.folder) } } }
+  const rows=DF.filter(f=>!hide.has(f.folder) && (!full||f.full) && (!q||f.folder.toLowerCase().includes(q)));
+  $('#dfInfo').textContent=`${rows.length} folders`;
+  $('#dfList').innerHTML=rows.slice(0,800).map(f=>`<div class="sec${f.folder===dfCur?' on':''}" data-f="${esc(f.folder)}">
+    <div class="t">${esc(rel(f.folder))} ${f.full?'<span class="full">100%</span>':''}</div>
+    <div class="m"><span>${SZ(f.rm_bytes)} duplicate</span><span>${f.rm_files} of ${f.files} files</span><span>${Math.round(100*f.rm_bytes/Math.max(f.bytes,1))}% of ${SZ(f.bytes)}</span></div>
+    <div class="bar"><i style="width:${Math.min(100,100*f.rm_bytes/Math.max(f.bytes,1))}%;background:var(--rm)"></i></div></div>`).join('')
+    || '<div class="empty">No duplicate folders.</div>';
+}
+async function openDF(folder){
+  dfCur=folder; document.querySelectorAll('#dfList .sec').forEach(e=>e.classList.toggle('on',e.dataset.f===folder));
+  const d=await api('/api/dup_folder?folder='+encodeURIComponent(folder));
+  const f=DF.find(x=>x.folder===folder)||{files:0,bytes:0};
+  $('#dfHead').innerHTML=`<h2>${esc(rel(folder))}</h2>
+    <div class="info">${d.files} of ${f.files} files (${SZ(d.bytes)} of ${SZ(f.bytes)}) have an identical copy elsewhere. Cleaning removes only files inside this folder; one copy of each always stays.</div>
+    <div class="dfk">Copies stay in:${d.kept_in.map(k=>`<div><b>${esc(rel(k.folder)||'(root)')}</b> · ${k.files} files · ${SZ(k.bytes)}</div>`).join('')}</div>
+    <div class="acts"><button class="primary" id="dfMove">Move ${d.files} duplicates → _to_delete</button>
+      <button class="danger" id="dfDel">Delete ${d.files} permanently</button></div>`;
+  $('#dfFiles').innerHTML=d.rows.map(r=>`<div class="jr"><span class="jn" title="${esc(r.path)}">${esc(rel(r.path))}</span><span class="jk" title="kept: ${esc(r.kept)}">&lrm;kept: ${esc(rel(r.kept))}&lrm;</span><span class="js">${SZ(r.size)}</span></div>`).join('')
+    + (d.files>d.rows.length?`<div class="empty">… and ${d.files-d.rows.length} more</div>`:'');
+  $('#dfMove').onclick=()=>cleanDF(folder,'move',d);
+  $('#dfDel').onclick=()=>cleanDF(folder,'delete',d);
+}
+async function cleanDF(folder,mode,d){
+  const msg = mode==='move'
+    ? `Move ${d.files} files (${SZ(d.bytes)}) from\n${folder}\nto _to_delete?\n\nAn identical copy of each file stays in another folder. "Undo last move" puts them back.`
+    : `Permanently delete ${d.files} files (${SZ(d.bytes)}) in\n${folder}?\n\nAn identical copy of each file stays in another folder. This cannot be undone.`;
+  if(!confirm(msg)) return;
+  toast(mode==='move'?'Moving…':'Deleting…',60000);
+  const r=await post('/api/clean_folder',{folder,mode});
+  if(r.error){ toast('Failed: '+esc(r.error),8000); return }
+  const n=mode==='move'?r.moved:r.deleted;
+  toast(`${mode==='move'?'Moved':'Deleted'} ${n} files (${SZ(r.bytes)})`+(r.skipped_count?` · ${r.skipped_count} skipped (changed since scan or copy missing)`:''),8000);
+  if(r.skipped_count) console.log('skipped', r.skipped);
+  refreshAll();
+}
+$('#dfList').onclick=e=>{const s=e.target.closest('.sec'); if(s) openDF(s.dataset.f)};
+$('#dfQ').oninput=renderDF; $('#dfFull').onchange=renderDF; $('#dfNest').onchange=renderDF;
+
+async function refreshAll(){await loadStats();loadSecs();loadGroups(true);if(dfLoaded)loadDF();if(filesLoaded){loadTree();loadFiles(true)}if(junkLoaded)loadJunk()}
 loadStats().then(()=>{loadSecs();loadGroups(true)});
 </script>
 </body>

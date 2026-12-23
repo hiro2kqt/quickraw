@@ -9,6 +9,7 @@
 
 mod db;
 mod delete;
+mod folders;
 mod junk;
 mod preview;
 mod pick;

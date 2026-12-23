@@ -116,6 +116,14 @@ fn check(f: &F) -> Result<(), String> {
     Ok(())
 }
 
+/// Is the file still on disk exactly as scanned? Inner Err: what changed.
+pub fn unchanged(con: &Connection, id: i64) -> Res<Result<(), String>> {
+    Ok(match file(con, id)? {
+        Some(f) => check(&f),
+        None => Err("not in the scan any more".into()),
+    })
+}
+
 /// Preview what a delete would remove: number of files and bytes (nothing is touched).
 pub fn plan(con: &Connection, t: &Target) -> Res<Value> {
     let ids = resolve(con, t)?;

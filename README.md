@@ -33,6 +33,7 @@ file-manager.exe                    # open the UI at http://localhost:8765
 `files.db` and the thumbnail cache live next to the exe (`FM_HOME` overrides; `FM_PORT` changes the port).
 
 - **Duplicates**: byte-identical copies grouped, pick the copy to keep, approve, then move the others to `<drive>\_to_delete` (undoable) or delete them.
+- **Duplicate folders**: every folder whose files also exist somewhere else, with how much of it is duplicate and where the other copies are. One click moves (undoable) or deletes all of that folder's duplicates; the copies elsewhere are kept and nothing outside the folder is touched.
 - **Browse files**: folder tree with sizes, thumbnails, Explorer-style selection.
 - **Junk files**: Capture One / Lightroom caches, macOS `._` files, temp and empty files, camera sidecars. Tick categories, press Clean.
 - **Delete / D** deletes the selected photos and every identical copy. Each file is re-checked against the scan (size, mtime, content sample) right before deletion.
