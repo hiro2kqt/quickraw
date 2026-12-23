@@ -1,6 +1,8 @@
-# photo-tools
+# quickraw
 
 Windows tools for photographers with big drives full of RAW photos and videos, written in Rust.
+
+Download the latest build from [Releases](https://github.com/hiro2kqt/quickraw/releases) (unzip and run, no installer).
 
 | Crate | What it is |
 |---|---|
