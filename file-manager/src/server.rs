@@ -720,6 +720,14 @@ fn post(con: &Connection, path: &str, body: &Value) -> Res<(Value, u16)> {
             }
             Ok((json!({"folders": reveal::reveal_many(&paths)}), 200))
         }
+        "/api/open_folder" => {
+            let p = body["path"].as_str().unwrap_or("");
+            if reveal::open_folder(p) {
+                Ok((json!({"ok": true}), 200))
+            } else {
+                Ok((json!({"error": "folder not found"}), 404))
+            }
+        }
         "/api/move_approved" => Ok((do_move(con)?, 200)),
         "/api/clean_folder" => {
             let _g = MOVE_LOCK.lock().unwrap();

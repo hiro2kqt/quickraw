@@ -19,10 +19,10 @@ button.danger{background:#4a2321;border-color:#7a3431}
 button:disabled{opacity:.45;cursor:default}
 select,input[type=search]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 input[type=search]{width:220px}
-.app{display:grid;grid-template-rows:auto auto 1fr;height:100vh}
+.app{display:grid;grid-template-rows:auto auto 1fr;grid-template-columns:minmax(0,1fr);height:100vh}
 header{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
 header h1{font-size:15px;margin:0;font-weight:600}
-header .root{color:var(--mute)}
+header .root{color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 .stats{display:flex;gap:18px;margin-left:8px}
 .stat b{display:block;font-size:15px;font-weight:600}
 .stat span{color:var(--mute);font-size:11px}
@@ -35,7 +35,7 @@ main{min-height:0}
 .view.on{display:grid}
 #v-dup,#v-files{grid-template-columns:330px 1fr}
 #v-junk{grid-template-columns:1fr}
-#v-dfold{grid-template-columns:420px 1fr}
+#v-dfold{grid-template-columns:420px minmax(0,1fr)}
 .dfh{padding:14px 16px;border-bottom:1px solid var(--line)}
 .dfh h2{margin:0 0 4px;font-size:15px;word-break:break-all}
 .dfh .info{color:var(--mute)}
@@ -43,8 +43,10 @@ main{min-height:0}
 .dfk{margin-top:10px;font-size:12px;color:var(--mute)}
 .dfk div{word-break:break-all}
 .dfk b{color:var(--keep);font-weight:500}
+.dfh h2 .loc,.dfk .loc,#dfList .t .loc{margin-left:6px;vertical-align:middle}
+.jr .loc.kl{color:var(--keep);margin-left:2px}
 .full{font-size:10px;font-weight:700;padding:0 5px;border-radius:3px;background:#4a2321;color:var(--rm)}
-.jr .jk{flex:1;color:var(--keep);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+.jr .jk{flex:1;min-width:0;color:var(--keep);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 aside{border-right:1px solid var(--line);overflow:auto;background:var(--panel)}
 .content{display:grid;grid-template-rows:auto 1fr;min-height:0}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
@@ -287,6 +289,8 @@ function preview(f, size=360){
 const FOLDER_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 const locBtn = id => `<button class="loc" data-loc="${id}" title="Open in location">${FOLDER_SVG}</button>`;
 async function reveal(id){const r=await post('/api/reveal/'+id,{}); if(r.error) toast(esc(r.error))}
+const dirBtn = p => `<button class="loc" data-dir="${esc(p)}" title="Open folder">${FOLDER_SVG}</button>`;
+async function openDir(p){const r=await post('/api/open_folder',{path:p}); if(r.error) toast(esc(r.error))}
 let LBF=null;
 function openLB(f){
   LBF=f; const b=$('#lbBody');
@@ -302,7 +306,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#lb').onclick()})
 
 // ---------------- stats
 async function loadStats(){
-  const s=await api('/api/stats'); ROOT=s.root; $('#root').textContent=s.root||'No folder scanned yet';
+  const s=await api('/api/stats'); ROOT=s.root; $('#root').textContent=s.root?'\u200e'+s.root+'\u200e':'No folder scanned yet'; $('#root').title=s.root||'';
   $('#welcome').classList.toggle('on', !s.root && !scanTimer);
   const ap=s.tiers.reduce((a,t)=>a+(t.approved_bytes||0),0);
   $('#stats').innerHTML=`
@@ -715,7 +719,7 @@ function renderDF(){
   const rows=DF.filter(f=>!hide.has(f.folder) && (!full||f.full) && (!q||f.folder.toLowerCase().includes(q)));
   $('#dfInfo').textContent=`${rows.length} folders`;
   $('#dfList').innerHTML=rows.slice(0,800).map(f=>`<div class="sec${f.folder===dfCur?' on':''}" data-f="${esc(f.folder)}">
-    <div class="t">${esc(rel(f.folder))} ${f.full?'<span class="full">100%</span>':''}</div>
+    <div class="t">${esc(rel(f.folder))} ${f.full?'<span class="full">100%</span>':''}${dirBtn(f.folder)}</div>
     <div class="m"><span>${SZ(f.rm_bytes)} duplicate</span><span>${f.rm_files} of ${f.files} files</span><span>${Math.round(100*f.rm_bytes/Math.max(f.bytes,1))}% of ${SZ(f.bytes)}</span></div>
     <div class="bar"><i style="width:${Math.min(100,100*f.rm_bytes/Math.max(f.bytes,1))}%;background:var(--rm)"></i></div></div>`).join('')
     || '<div class="empty">No duplicate folders.</div>';
@@ -724,12 +728,12 @@ async function openDF(folder){
   dfCur=folder; document.querySelectorAll('#dfList .sec').forEach(e=>e.classList.toggle('on',e.dataset.f===folder));
   const d=await api('/api/dup_folder?folder='+encodeURIComponent(folder));
   const f=DF.find(x=>x.folder===folder)||{files:0,bytes:0};
-  $('#dfHead').innerHTML=`<h2>${esc(rel(folder))}</h2>
+  $('#dfHead').innerHTML=`<h2>${esc(rel(folder))}${dirBtn(folder)}</h2>
     <div class="info">${d.files} of ${f.files} files (${SZ(d.bytes)} of ${SZ(f.bytes)}) have an identical copy elsewhere. Cleaning removes only files inside this folder; one copy of each always stays.</div>
-    <div class="dfk">Copies stay in:${d.kept_in.map(k=>`<div><b>${esc(rel(k.folder)||'(root)')}</b> · ${k.files} files · ${SZ(k.bytes)}</div>`).join('')}</div>
+    <div class="dfk">Copies stay in:${d.kept_in.map(k=>`<div><b>${esc(rel(k.folder)||'(root)')}</b> · ${k.files} files · ${SZ(k.bytes)} ${dirBtn(k.folder)}</div>`).join('')}</div>
     <div class="acts"><button class="primary" id="dfMove">Move ${d.files} duplicates → _to_delete</button>
       <button class="danger" id="dfDel">Delete ${d.files} permanently</button></div>`;
-  $('#dfFiles').innerHTML=d.rows.map(r=>`<div class="jr"><span class="jn" title="${esc(r.path)}">${esc(rel(r.path))}</span><span class="jk" title="kept: ${esc(r.kept)}">&lrm;kept: ${esc(rel(r.kept))}&lrm;</span><span class="js">${SZ(r.size)}</span></div>`).join('')
+  $('#dfFiles').innerHTML=d.rows.map(r=>`<div class="jr"><span class="jn" title="${esc(r.path)}">${esc(rel(r.path))}</span><span class="jk" title="kept: ${esc(r.kept)}">&lrm;kept: ${esc(rel(r.kept))}&lrm;</span><span class="js">${SZ(r.size)}</span><button class="loc" data-loc="${r.id}" title="Show this file in Explorer">${FOLDER_SVG}</button><button class="loc kl" data-loc="${r.kept_id}" title="Show the kept copy in Explorer">${FOLDER_SVG}</button></div>`).join('')
     + (d.files>d.rows.length?`<div class="empty">… and ${d.files-d.rows.length} more</div>`:'');
   $('#dfMove').onclick=()=>cleanDF(folder,'move',d);
   $('#dfDel').onclick=()=>cleanDF(folder,'delete',d);
@@ -747,7 +751,9 @@ async function cleanDF(folder,mode,d){
   if(r.skipped_count) console.log('skipped', r.skipped);
   refreshAll();
 }
-$('#dfList').onclick=e=>{const s=e.target.closest('.sec'); if(s) openDF(s.dataset.f)};
+$('#dfList').onclick=e=>{const b=e.target.closest('[data-dir]'); if(b){openDir(b.dataset.dir);return} const s=e.target.closest('.sec'); if(s) openDF(s.dataset.f)};
+$('#dfHead').onclick=e=>{const b=e.target.closest('[data-dir]'); if(b) openDir(b.dataset.dir)};
+$('#dfFiles').onclick=e=>{const b=e.target.closest('[data-loc]'); if(b) reveal(b.dataset.loc)};
 $('#dfQ').oninput=renderDF; $('#dfFull').onchange=renderDF; $('#dfNest').onchange=renderDF;
 
 async function refreshAll(){await loadStats();loadSecs();loadGroups(true);if(dfLoaded)loadDF();if(filesLoaded){loadTree();loadFiles(true)}if(junkLoaded)loadJunk()}

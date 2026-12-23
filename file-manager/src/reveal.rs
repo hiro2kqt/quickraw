@@ -11,6 +11,7 @@ extern "system" {
     fn SHParseDisplayName(name: *const u16, bc: *mut c_void, pidl: *mut *mut c_void, sfgao_in: u32, sfgao_out: *mut u32) -> i32;
     fn ILFindLastID(pidl: *const c_void) -> *mut c_void;
     fn SHOpenFolderAndSelectItems(folder: *const c_void, n: u32, items: *const *const c_void, flags: u32) -> i32;
+    fn ShellExecuteW(hwnd: *mut c_void, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
 }
 #[link(name = "ole32")]
 extern "system" {
@@ -64,4 +65,16 @@ pub fn reveal_many(paths: &[String]) -> usize {
         }
     }
     by.len().min(5)
+}
+
+/// Open a folder itself in File Explorer. Only existing directories are accepted.
+pub fn open_folder(path: &str) -> bool {
+    if !std::path::Path::new(path).is_dir() {
+        return false;
+    }
+    unsafe {
+        CoInitializeEx(std::ptr::null_mut(), 0x2);
+        let r = ShellExecuteW(std::ptr::null_mut(), wide("explore").as_ptr(), wide(path).as_ptr(), std::ptr::null(), std::ptr::null(), 1);
+        r > 32
+    }
 }
