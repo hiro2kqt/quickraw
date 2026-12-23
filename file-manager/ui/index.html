@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File Manager</title>
+<style>
+:root{
+  --bg:#111214; --panel:#18191c; --panel2:#1f2024; --line:#2a2c31; --text:#e6e6e6; --mute:#9a9ca3; --dim:#6b6d74;
+  --keep:#3fb27f; --keep-bg:#183528; --rm:#e0605a; --rm-bg:#3a1d1c; --acc:#6aa8ff; --warn:#e3b341;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:#44474f}
+button.primary{background:#23456f;border-color:#2f5d94}
+button.danger{background:#4a2321;border-color:#7a3431}
+button:disabled{opacity:.45;cursor:default}
+select,input[type=search]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+input[type=search]{width:220px}
+.app{display:grid;grid-template-rows:auto auto 1fr;height:100vh}
+header{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:15px;margin:0;font-weight:600}
+header .root{color:var(--mute)}
+.stats{display:flex;gap:18px;margin-left:8px}
+.stat b{display:block;font-size:15px;font-weight:600}
+.stat span{color:var(--mute);font-size:11px}
+.spacer{flex:1}
+nav{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+nav button{background:none;border:none;border-bottom:2px solid transparent;border-radius:0;padding:9px 12px;color:var(--mute)}
+nav button.on{color:var(--text);border-bottom-color:var(--acc)}
+main{min-height:0}
+.view{display:none;height:100%;min-height:0}
+.view.on{display:grid}
+#v-dup,#v-files{grid-template-columns:330px 1fr}
+#v-junk{grid-template-columns:1fr}
+aside{border-right:1px solid var(--line);overflow:auto;background:var(--panel)}
+.content{display:grid;grid-template-rows:auto 1fr;min-height:0}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.toolbar .info{color:var(--mute)}
+.scroll{overflow:auto;padding:14px}
+.sec{padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.sec:hover{background:var(--panel2)}
+.sec.on{background:#202833}
+.sec .t{word-break:break-all;font-size:12px}
+.sec .t .arrow{color:var(--keep)}
+.sec .m{display:flex;gap:8px;color:var(--mute);font-size:11px;margin-top:3px}
+.bar{height:3px;background:var(--line);border-radius:2px;margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--keep)}
+.tier{font-size:10px;font-weight:700;padding:0 5px;border-radius:3px}
+.tier.A{background:#1d3a2c;color:var(--keep)} .tier.B{background:#3d3218;color:var(--warn)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.card.ok{border-color:#2d6b4f}
+.pv{aspect-ratio:3/2;background:#0b0b0c;display:flex;align-items:center;justify-content:center;position:relative}
+.pv img,.pv video{pointer-events:none}
+.pv img,.pv video{width:100%;height:100%;object-fit:contain}
+.pv .ph{color:var(--dim);font-size:22px;font-weight:600;letter-spacing:1px}
+.pv .badge{position:absolute;top:6px;left:6px;background:#000a;padding:1px 6px;border-radius:4px;font-size:11px}
+.pv .sz{position:absolute;top:6px;right:6px;background:#000a;padding:1px 6px;border-radius:4px;font-size:11px}
+.mem{padding:6px 8px;display:flex;flex-direction:column;gap:4px}
+.m{display:flex;gap:6px;align-items:flex-start;padding:4px 6px;border-radius:5px;cursor:pointer;font-size:12px}
+.m:hover{outline:1px solid #3a3d44}
+.m .tag{flex:none;font-size:10px;font-weight:700;width:54px;text-align:center;border-radius:3px;padding:1px 0}
+.m.keep{background:var(--keep-bg)} .m.keep .tag{background:var(--keep);color:#062}
+.m.rm{background:var(--rm-bg)} .m.rm .tag{background:var(--rm);color:#300}
+.m.gone{opacity:.45;text-decoration:line-through;cursor:default}
+.m .p{word-break:break-all}
+.m .p .fn{color:var(--mute)}
+.cardf{margin-top:auto;display:flex;align-items:center;gap:8px;padding:8px;border-top:1px solid var(--line)}
+.cardf .k{color:var(--mute);font-size:11px;flex:1}
+.appr{min-width:92px}
+.appr.on{background:#1f4a36;border-color:#2e7a55}
+.more{display:block;margin:16px auto}
+.tree{padding:6px 0;font-size:12px}
+.node{display:flex;align-items:center;gap:4px;padding:3px 8px;cursor:pointer;white-space:nowrap}
+.node:hover{background:var(--panel2)} .node.on{background:#202833}
+.node .tw{width:14px;color:var(--dim);flex:none;text-align:center}
+.node .nm{overflow:hidden;text-overflow:ellipsis;flex:1}
+.node .gb{color:var(--mute);font-variant-numeric:tabular-nums;flex:none}
+.node .dp{color:var(--rm);font-size:10px;flex:none;margin-left:4px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.fc{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:11px}
+.fc .pv{aspect-ratio:4/3}
+.fc .cap{padding:4px 6px;display:flex;gap:4px;align-items:center}
+.fc .cap .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fc .cap .s{color:var(--mute)}
+.mini{font-size:9px;font-weight:700;padding:0 4px;border-radius:3px}
+.mini.keep{background:var(--keep);color:#062} .mini.rm{background:var(--rm);color:#300}
+table{border-collapse:collapse;width:100%;font-size:12px}
+td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:500}
+td.path{word-break:break-all}
+#lb{position:fixed;inset:0;background:#000e;display:none;align-items:center;justify-content:center;z-index:9;flex-direction:column;gap:10px}
+#lb.on{display:flex}
+#lb img,#lb video{max-width:94vw;max-height:86vh}
+#lb .cap{color:var(--mute);font-size:12px;max-width:90vw;word-break:break-all;text-align:center}
+#toast{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);background:#2a2d33;border:1px solid #3a3d44;padding:9px 14px;border-radius:8px;display:none;z-index:10;max-width:80vw}
+.empty{color:var(--mute);padding:40px;text-align:center;grid-column:1/-1}
+.loc{flex:none;background:none;border:none;padding:0 2px;margin-left:auto;color:var(--mute);line-height:0;cursor:pointer;opacity:.7}
+.loc:hover{color:var(--text);opacity:1}
+.loc svg{width:15px;height:15px}
+#lb .lbbar{display:flex;gap:10px;align-items:center}
+.scroll{position:relative}
+.grid,.fgrid{user-select:none}
+.marquee{position:absolute;display:none;border:1px solid var(--acc);background:rgba(106,168,255,.15);pointer-events:none;z-index:5}
+.card.sel,.fc.sel{outline:2px solid var(--acc);outline-offset:-2px;background:#1c2533}
+.fc.sel .pv{opacity:.85}
+#selbar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:none;gap:8px;align-items:center;background:#22252b;border:1px solid #3a3d44;border-radius:10px;padding:8px 10px 8px 14px;box-shadow:0 6px 24px #0008;z-index:8;white-space:nowrap}
+#selbar span{margin-right:6px}
+.jwrap{overflow:auto;padding:18px 22px;position:relative}
+.jhead{display:flex;align-items:center;gap:16px;margin-bottom:14px}
+.jhead h2{margin:0 0 2px;font-size:17px}
+.jhead div:first-child{flex:1}
+button.big{font-size:15px;padding:10px 22px;border-radius:8px;font-weight:600}
+.jgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.jc{display:flex;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+.jc:hover{border-color:#44474f}
+.jc.on{border-color:#2f5d94;background:#1a2230}
+.jc.zero{opacity:.4;cursor:default}
+.jc input{margin-top:3px;flex:none;width:16px;height:16px;pointer-events:none}
+.jc .jb{flex:1;min-width:0}
+.jc .jt{font-weight:600}
+.jc .jm{display:flex;gap:10px;align-items:center;color:var(--mute);font-size:12px;margin-top:3px}
+.jc .jm b{color:var(--text);font-weight:600}
+.jc .jd{color:var(--dim);font-size:11px;margin-top:4px}
+.jc .vf{margin-left:auto;background:none;border:none;color:var(--acc);padding:0;font-size:12px;cursor:pointer}
+.risk{font-size:10px;font-weight:700;padding:0 5px;border-radius:3px}
+.risk.safe{background:#1d3a2c;color:var(--keep)} .risk.edits{background:#4a2321;color:var(--rm)} .risk.review{background:#3d3218;color:var(--warn)}
+.jsec{margin:22px 0 8px;font-size:13px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.jc.sysc{cursor:default}
+.jc.sysc .jb{display:flex;flex-direction:column}
+.jc.sysc button{align-self:flex-start;margin-top:8px}
+.jpanel{margin-top:16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.jpanel .jlist{padding:6px}
+.jlist{user-select:none;font-size:12px}
+.jr{display:flex;gap:10px;align-items:center;padding:4px 8px;border-radius:4px}
+.jr:hover{background:var(--panel2)} .jr.sel{background:#1c2533;outline:1px solid var(--acc)}
+.jr .jn{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jr .jf{flex:1;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jr .js{flex:none;color:var(--mute);font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>File Manager</h1><span class="root" id="root"></span>
+    <div class="stats" id="stats"></div>
+    <div class="spacer"></div>
+    <button id="btnRescan" title="Rescan the folder: picks up files you added, moved or deleted yourself. Your KEEP/REMOVE choices are kept.">Refresh DB</button>
+    <button id="btnUndo" title="Move the files from the most recent move back to where they were">Undo last move</button>
+    <button class="danger" id="btnEmpty" style="display:none" title="Permanently delete everything this tool moved to _to_delete">Empty _to_delete</button>
+    <button class="danger" id="btnMove">Move approved REMOVE copies → _to_delete</button>
+  </header>
+  <nav>
+    <button data-v="dup" class="on">Duplicates</button>
+    <button data-v="files">Browse files</button>
+    <button data-v="junk">Junk files</button>
+    <button data-v="log">History</button>
+  </nav>
+  <main>
+    <section class="view on" id="v-dup">
+      <aside>
+        <div id="secs"></div>
+      </aside>
+      <div class="content">
+        <div class="toolbar">
+          <select id="fTier"><option value="">All tiers</option><option value="A">A · safe</option><option value="B">B · review</option></select>
+          <select id="fStatus"><option value="">Any status</option><option value="pending" selected>Not approved</option><option value="approved">Approved</option></select>
+          <select id="fKind"><option value="">All types</option><option value="raw">RAW</option><option value="image">Image</option><option value="video">Video</option><option value="c1cache">CaptureOne cache</option><option value="other">Other</option></select>
+          <input type="search" id="fQ" placeholder="Filter by path…">
+          <span class="info" id="dupInfo"></span>
+          <div class="spacer"></div>
+          <button id="bulkOn" class="primary">Approve all filtered</button>
+          <button id="bulkOff">Unapprove all filtered</button>
+        </div>
+        <div class="scroll" id="dupScroll"><div class="grid" id="groups"></div><button class="more" id="moreG">Load more</button></div>
+      </div>
+    </section>
+
+    <section class="view" id="v-files">
+      <aside><div class="tree" id="tree"></div></aside>
+      <div class="content">
+        <div class="toolbar">
+          <span id="curFolder" style="font-weight:600;word-break:break-all"></span>
+          <label><input type="checkbox" id="fRec"> include subfolders</label>
+          <select id="fKind2"><option value="">All types</option><option value="raw">RAW</option><option value="image">Image</option><option value="video">Video</option><option value="audio">Audio</option><option value="c1">CaptureOne (settings)</option><option value="c1cache">CaptureOne cache</option><option value="other">Other</option></select>
+          <select id="fDup"><option value="">All files</option><option value="1">Duplicates only</option><option value="remove">REMOVE copies only</option></select>
+          <select id="fSort"><option value="name">Name</option><option value="size">Largest</option><option value="mtime">Newest</option></select>
+          <input type="search" id="fQ2" placeholder="Search name/path…">
+          <span class="info" id="fileInfo"></span>
+        </div>
+        <div class="scroll" id="filesScroll"><div class="fgrid" id="files"></div><button class="more" id="moreF">Load more</button></div>
+      </div>
+    </section>
+
+    <section class="view" id="v-junk">
+      <div class="jwrap" id="jScroll">
+        <div class="jhead">
+          <div><h2>Junk cleaner</h2><div class="info">Tick the kinds of files to remove, then press Clean. Photos and videos are never touched.</div></div>
+          <button class="primary big" id="jDel">Clean</button>
+        </div>
+        <div class="jgrid" id="jcats"></div>
+        <h3 class="jsec">Windows</h3>
+        <div class="jgrid" id="jsys"></div>
+        <div class="jpanel" id="jPanel" style="display:none">
+          <div class="toolbar">
+            <span id="jTitle" style="font-weight:600"></span>
+            <input type="search" id="jQ" placeholder="Filter by path…">
+            <span class="info" id="jInfo"></span>
+            <div class="spacer"></div>
+            <button id="jClose">Hide files</button>
+          </div>
+          <div class="jlist" id="jlist"></div><button class="more" id="moreJ">Load more</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="v-log" style="display:none;overflow:auto">
+      <div class="scroll"><table id="log"></table></div>
+    </section>
+  </main>
+</div>
+<div id="lb"><div id="lbBody"></div><div class="lbbar"><div class="cap" id="lbCap"></div><button id="lbLoc">Open in location</button><button id="lbDel" class="danger" title="Delete this file and all its copies permanently (Delete / D)">Delete permanently</button></div></div>
+<div id="toast"></div>
+<div id="selbar"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const GB = b => (b/2**30).toFixed(b>=10*2**30?1:2)+' GB';
+const SZ = b => b>=2**30?GB(b):b>=2**20?(b/2**20).toFixed(1)+' MB':(b/1024).toFixed(0)+' KB';
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let ROOT='';
+const rel = p => p.startsWith(ROOT) ? p.slice(ROOT.length+1) : p;
+const api = (u,o) => fetch(u,o).then(r=>r.json());
+const post = (u,b) => api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+function toast(t,ms=3500){const e=$('#toast');e.innerHTML=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',ms)}
+const IMGK = new Set(['raw','image']);
+const TIER_TIP = {A:'Safe to remove', B:'Inside the germany project: review before approving'};
+
+function preview(f, size=360){
+  if(IMGK.has(f.kind)) return `<img loading="lazy" src="/thumb/${f.id}?s=${size}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:'${esc(f.ext)}'}))">`;
+  if(f.kind==='video') return `<video preload="metadata" muted src="/file/${f.id}#t=1"></video>`;
+  return `<div class="ph">${esc((f.ext||'?').replace('.','').toUpperCase())}</div>`;
+}
+const FOLDER_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const locBtn = id => `<button class="loc" data-loc="${id}" title="Open in location">${FOLDER_SVG}</button>`;
+async function reveal(id){const r=await post('/api/reveal/'+id,{}); if(r.error) toast(esc(r.error))}
+let LBF=null;
+function openLB(f){
+  LBF=f; const b=$('#lbBody');
+  b.innerHTML = f.kind==='video' ? `<video controls autoplay src="/file/${f.id}"></video>`
+    : IMGK.has(f.kind) ? `<img src="/thumb/${f.id}?s=1800">` : `<div class="ph" style="font-size:40px">${esc(f.ext)}</div>`;
+  $('#lbCap').textContent = f.path+'  ·  '+SZ(f.size);
+  $('#lbLoc').onclick = e => { e.stopPropagation(); reveal(f.id) };
+  $('#lbDel').onclick = e => { e.stopPropagation(); permDelete('files',[f.id]) };
+  $('#lb').classList.add('on');
+}
+$('#lb').onclick=()=>{$('#lb').classList.remove('on');$('#lbBody').innerHTML='';LBF=null};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#lb').onclick()});
+
+// ---------------- stats
+async function loadStats(){
+  const s=await api('/api/stats'); ROOT=s.root; $('#root').textContent=s.root;
+  const ap=s.tiers.reduce((a,t)=>a+(t.approved_bytes||0),0);
+  $('#stats').innerHTML=`
+    <div class="stat"><b>${GB(s.bytes)}</b><span>${s.files.toLocaleString()} files</span></div>
+    <div class="stat"><b style="color:var(--rm)">${GB(s.dup_bytes)}</b><span>redundant · ${s.groups} groups</span></div>
+    <div class="stat"><b style="color:var(--keep)">${GB(ap)}</b><span>approved to remove</span></div>
+    <div class="stat"><b>${GB(s.pending_move[1])}</b><span>pending move · ${s.pending_move[0]} files</span></div>
+    <div class="stat"><b>${GB(s.moved[1])}</b><span>in _to_delete · ${s.moved[0]} files</span></div>
+    <div class="stat"><b style="color:var(--rm)">${GB(s.deleted[1])}</b><span>deleted · ${s.deleted[0]} files</span></div>`;
+  $('#btnMove').disabled = !s.pending_move[0];
+  $('#btnEmpty').style.display = s.moved[0] ? '' : 'none';
+  if(s.scanned_at && !scanTimer) $('#btnRescan').title = `Last scanned ${new Date(s.scanned_at*1000).toLocaleString('en-GB')}. Rescan to pick up files you added, moved or deleted yourself. Your KEEP/REMOVE choices are kept.`;
+}
+
+// ---------------- duplicates
+let gOff=0, curSec='';
+const gFilter = () => ({tier:$('#fTier').value,status:$('#fStatus').value,kind:$('#fKind').value,q:$('#fQ').value.trim(),section:curSec});
+const qs = o => new URLSearchParams(Object.entries(o).filter(([k,v])=>v)).toString();
+
+async function loadSecs(){
+  const f=gFilter(); delete f.section;
+  const s=await api('/api/sections?'+qs(f));
+  const tot=s.reduce((a,x)=>a+x.bytes,0);
+  $('#secs').innerHTML=`<div class="sec ${curSec?'':'on'}" data-s=""><div class="t"><b>All sections</b></div><div class="m"><span>${s.reduce((a,x)=>a+x.n,0)} groups</span><span>${GB(tot)}</span></div></div>`+
+    s.map(x=>{const [a,b]=x.section.split('  →  ');return `<div class="sec ${x.section===curSec?'on':''}" data-s="${esc(x.section)}">
+      <div class="t"><span class="tier ${x.tier}" title="${TIER_TIP[x.tier]}">${x.tier}</span> <span style="color:var(--rm)">remove</span> ${esc(a)}<br><span class="arrow">keep</span> ${esc(b)}</div>
+      <div class="m"><span>${x.n} groups</span><span>${GB(x.bytes)}</span><span>approved ${x.approved}/${x.n}</span></div>
+      <div class="bar"><i style="width:${100*x.approved/x.n}%"></i></div></div>`}).join('');
+}
+$('#secs').onclick=e=>{const d=e.target.closest('.sec');if(!d)return;curSec=d.dataset.s;loadSecs();loadGroups(true)};
+
+function groupCard(g){
+  const live=g.members.filter(m=>m.present);
+  // video: prefer an .mp4 copy so the browser can play it (all copies are identical)
+  const pv=(g.kind==='video'&&live.find(m=>m.ext==='.mp4'))||live.find(m=>m.id===g.keep_file_id)||live[0];
+  return `<div class="card ${g.approved?'ok':''}" data-g="${g.id}">
+    <div class="pv" data-f="${pv.id}">${preview(pv)}<span class="badge">${esc(g.kind)} · ${g.members.length} copies</span><span class="sz">${SZ(g.size)}</span></div>
+    <div class="mem">${g.members.map(m=>{
+      const cls=!m.present?'gone':m.id===g.keep_file_id?'keep':'rm';
+      const d=rel(m.folder);
+      return `<div class="m ${cls}" data-k="${m.id}" title="${esc(m.path)}"><span class="tag">${cls==='keep'?'KEEP':cls==='rm'?'REMOVE':m.deleted_at?'DELETED':'MOVED'}</span><span class="p">${esc(d||'.')}\\<span class="fn">${esc(m.name)}</span></span>${m.present?locBtn(m.id):''}</div>`}).join('')}</div>
+    <div class="cardf"><span class="k"><span class="tier ${g.tier}" title="${TIER_TIP[g.tier]}">${g.tier}</span> saves ${SZ(g.size*(live.length-1))}</span>
+      <button class="appr ${g.approved?'on':''}">${g.approved?'✓ Approved':'Approve'}</button></div></div>`;
+}
+let GCACHE={};
+async function loadGroups(reset){
+  if(reset){gOff=0;$('#groups').innerHTML='';GCACHE={};$('#dupScroll').scrollTop=0;gSel.clear()}
+  const r=await api('/api/groups?'+qs({...gFilter(),limit:60,offset:gOff}));
+  r.rows.forEach(g=>GCACHE[g.id]=g);
+  $('#groups').insertAdjacentHTML('beforeend',r.rows.map(groupCard).join(''));
+  gOff+=r.rows.length;
+  $('#dupInfo').textContent=`${r.total} groups · ${GB(r.bytes)} redundant`;
+  $('#moreG').style.display=gOff<r.total?'block':'none'; gSel.apply();
+  if(!r.total) $('#groups').innerHTML='<div class="empty">No groups match the current filters.</div>';
+}
+$('#moreG').onclick=()=>loadGroups(false);
+$('#groups').onclick=async e=>{
+  const card=e.target.closest('.card'); if(!card)return; const g=GCACHE[card.dataset.g];
+  const lc=e.target.closest('.loc'); if(lc){reveal(lc.dataset.loc);return}
+  const m=e.target.closest('.m');
+  if(m && !m.classList.contains('gone')){await post('/api/group/'+g.id,{keep_file_id:+m.dataset.k});g.keep_file_id=+m.dataset.k;card.outerHTML=groupCard(g);gSel.apply();loadStats();return}
+  if(e.target.closest('.appr')){g.approved=g.approved?0:1;await post('/api/group/'+g.id,{approved:g.approved});
+    const st=$('#fStatus').value; if((st==='pending'&&g.approved)||(st==='approved'&&!g.approved)){card.remove();gSel.sel.delete(String(g.id))} else card.outerHTML=groupCard(g); gSel.apply();
+    loadStats();loadSecs()}
+};
+async function bulk(v){
+  const f=gFilter(); const info=$('#dupInfo').textContent;
+  if(!confirm(`${v?'Approve':'Unapprove'} all ${info} matching the current filters?`))return;
+  const r=await post('/api/approve_bulk',{filter:f,approved:v}); toast(`Updated ${r.updated} groups`);
+  loadStats();loadSecs();loadGroups(true);
+}
+$('#bulkOn').onclick=()=>bulk(1); $('#bulkOff').onclick=()=>bulk(0);
+['#fTier','#fStatus','#fKind'].forEach(s=>$(s).onchange=()=>{loadSecs();loadGroups(true)});
+let qt; $('#fQ').oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>{loadSecs();loadGroups(true)},300)};
+
+// ---------------- move / undo
+$('#btnMove').onclick=async()=>{
+  const s=await api('/api/stats');
+  if(!confirm(`Move ${s.pending_move[0]} approved REMOVE files (${GB(s.pending_move[1])}) to ${ROOT.slice(0,2)}\\_to_delete?\n\nFiles are only MOVED (not deleted), keeping their folder structure. A file is moved only if its KEEP copy is still intact. You can Undo.`))return;
+  toast('Moving…',60000);
+  const r=await post('/api/move_approved',{});
+  toast(`Moved ${r.moved} files (${GB(r.bytes)}).`+(r.skipped_count?` Skipped ${r.skipped_count} files: ${esc(r.skipped.slice(0,3).map(x=>x[1]).join('; '))}`:''),8000);
+  refreshAll();
+};
+$('#btnUndo').onclick=async()=>{
+  if(!confirm('Move all files from the most recent move back to their original location?'))return;
+  const r=await post('/api/undo_last',{}); toast(`Restored ${r.restored} files`+(r.failed&&r.failed.length?`, ${r.failed.length} failed`:''));
+  refreshAll();
+};
+
+// ---------------- file browser
+let TREE={}, curFolder='', fOff=0, open=new Set();
+async function loadTree(){
+  const t=await api('/api/tree'); TREE={};
+  t.forEach(x=>TREE[x.folder]=x);
+  if(!curFolder) curFolder=ROOT; open.add(ROOT); renderTree();
+}
+function children(p){const pre=p.endsWith('\\')?p:p+'\\';return Object.keys(TREE).filter(k=>k.startsWith(pre)&&!k.slice(pre.length).includes('\\')).sort((a,b)=>TREE[b].bytes-TREE[a].bytes)}
+function renderTree(){
+  const out=[];
+  (function rec(p,d){const x=TREE[p];const ch=children(p);
+    out.push(`<div class="node ${p===curFolder?'on':''}" data-p="${esc(p)}" style="padding-left:${8+d*14}px"><span class="tw">${ch.length?(open.has(p)?'▾':'▸'):''}</span><span class="nm">${esc(d?p.split('\\').pop():p)}</span>${x.dup_bytes?`<span class="dp">−${GB(x.dup_bytes)}</span>`:''}<span class="gb">&nbsp;${GB(x.bytes)}</span></div>`);
+    if(open.has(p)) ch.forEach(c=>rec(c,d+1));
+  })(ROOT,0);
+  $('#tree').innerHTML=out.join('');
+}
+$('#tree').onclick=e=>{const n=e.target.closest('.node');if(!n)return;const p=n.dataset.p;
+  if(e.target.classList.contains('tw')){open.has(p)?open.delete(p):open.add(p)} else {curFolder=p;open.add(p);loadFiles(true)}
+  renderTree()};
+const fFilter=()=>({folder:curFolder,recursive:$('#fRec').checked?1:'',kind:$('#fKind2').value,dup:$('#fDup').value,sort:$('#fSort').value,q:$('#fQ2').value.trim()});
+let FCACHE={};
+async function loadFiles(reset){
+  if(reset){fOff=0;$('#files').innerHTML='';FCACHE={};fSel.clear()}
+  $('#curFolder').textContent=rel(curFolder)||curFolder;
+  const r=await api('/api/files?'+qs({...fFilter(),limit:200,offset:fOff}));
+  r.rows.forEach(f=>FCACHE[f.id]=f);
+  $('#files').insertAdjacentHTML('beforeend',r.rows.map(f=>`<div class="fc" data-f="${f.id}" title="${esc(f.path)}"><div class="pv" data-f="${f.id}">${preview(f,300)}</div>
+    <div class="cap">${f.gid?`<span class="mini ${f.is_keep?'keep':'rm'}">${f.is_keep?'KEEP':'REMOVE'}</span>`:''}<span class="n">${esc(f.name)}</span><span class="s">${SZ(f.size)}</span>${locBtn(f.id)}</div></div>`).join(''));
+  fOff+=r.rows.length;
+  $('#fileInfo').textContent=`${r.total.toLocaleString()} files · ${GB(r.bytes)}`;
+  $('#moreF').style.display=fOff<r.total?'block':'none'; fSel.apply();
+  if(!r.total) $('#files').innerHTML='<div class="empty">No files directly in this folder. Pick a subfolder or turn on "include subfolders".</div>';
+}
+$('#moreF').onclick=()=>loadFiles(false);
+$('#files').onclick=e=>{const lc=e.target.closest('.loc');if(lc)reveal(lc.dataset.loc)};
+['#fRec','#fKind2','#fDup','#fSort'].forEach(s=>$(s).onchange=()=>loadFiles(true));
+let qt2; $('#fQ2').oninput=()=>{clearTimeout(qt2);qt2=setTimeout(()=>loadFiles(true),300)};
+
+// ---------------- log
+async function loadLog(){
+  const r=await api('/api/actions');
+  $('#log').innerHTML='<tr><th>Time</th><th>Action</th><th>From</th><th>To</th><th>Size</th></tr>'+
+    (r.length?r.map(a=>`<tr><td>${new Date(a.ts*1000).toLocaleString('en-GB')}</td><td>${({'move':'Moved','move-undone':'Undone','move-deleted':'Moved (emptied)','delete':'Deleted permanently'})[a.action]||esc(a.action)}</td><td class="path">${esc(a.src)}</td><td class="path">${esc(a.dst)}</td><td>${SZ(a.size)}</td></tr>`).join('')
+    :'<tr><td colspan="5" class="empty">No actions yet.</td></tr>');
+}
+
+
+// ---------------- Explorer-style selection: drag a box, Ctrl/Shift+click, Ctrl+A, Esc
+class Selector{
+  constructor(scroller, grid, itemSel, idAttr, opt){
+    Object.assign(this,{sc:scroller,grid,itemSel,idAttr,...opt}); this.sel=new Set(); this.anchor=null;
+    this.box=document.createElement('div'); this.box.className='marquee'; scroller.appendChild(this.box);
+    scroller.addEventListener('mousedown',e=>this.down(e));
+    grid.addEventListener('dblclick',e=>{const it=e.target.closest(itemSel); if(it&&!e.target.closest(this.ignore)) this.onOpen&&this.onOpen(this.id(it))});
+  }
+  items(){return [...this.grid.querySelectorAll(this.itemSel)]}
+  id(el){return el.dataset[this.idAttr]}
+  apply(){for(const el of this.items()) el.classList.toggle('sel',this.sel.has(this.id(el))); this.onChange&&this.onChange(this.sel)}
+  set(ids){this.sel=new Set(ids); this.apply()}
+  clear(){this.sel.clear(); this.anchor=null; this.apply()}
+  selectAll(){this.items().forEach(el=>this.sel.add(this.id(el))); this.apply()}
+  pt(e){const r=this.sc.getBoundingClientRect(); return {x:e.clientX-r.left+this.sc.scrollLeft, y:e.clientY-r.top+this.sc.scrollTop}}
+  down(e){
+    if(e.button!==0 || e.target.closest(this.ignore)) return;
+    if(e.target===this.sc && e.offsetX>=this.sc.clientWidth) return;   // scrollbar
+    e.preventDefault();
+    const item=e.target.closest(this.itemSel), start=this.pt(e), ctrl=e.ctrlKey||e.metaKey, shift=e.shiftKey;
+    const base=new Set(this.sel); let dragging=false, last=e, R=null, raf=0;
+    const rects=()=>{const r=this.sc.getBoundingClientRect(); return this.items().map(el=>{const b=el.getBoundingClientRect();
+      return [el,{l:b.left-r.left+this.sc.scrollLeft,t:b.top-r.top+this.sc.scrollTop,r:b.right-r.left+this.sc.scrollLeft,b:b.bottom-r.top+this.sc.scrollTop}]})};
+    const update=()=>{const p=this.pt(last);
+      const x1=Math.min(start.x,p.x),y1=Math.min(start.y,p.y),x2=Math.max(start.x,p.x),y2=Math.max(start.y,p.y);
+      Object.assign(this.box.style,{display:'block',left:x1+'px',top:y1+'px',width:(x2-x1)+'px',height:(y2-y1)+'px'});
+      const s=ctrl?new Set(base):new Set();
+      for(const [el,b] of R) if(b.l<x2&&b.r>x1&&b.t<y2&&b.b>y1){const id=this.id(el); ctrl&&base.has(id)?s.delete(id):s.add(id)}
+      this.sel=s; this.apply()};
+    const auto=()=>{const r=this.sc.getBoundingClientRect(); const dy=last.clientY<r.top+40?-25:last.clientY>r.bottom-40?25:0;
+      if(dy){this.sc.scrollTop+=dy; update()} raf=requestAnimationFrame(auto)};
+    const move=ev=>{last=ev; const p=this.pt(ev);
+      if(!dragging&&Math.hypot(p.x-start.x,p.y-start.y)>5){dragging=true; R=rects(); raf=requestAnimationFrame(auto)}
+      if(dragging) update()};
+    const up=()=>{document.removeEventListener('mousemove',move); document.removeEventListener('mouseup',up);
+      cancelAnimationFrame(raf); this.box.style.display='none';
+      if(dragging) return;
+      if(!item){ if(!ctrl) this.clear(); return }
+      const id=this.id(item);
+      if(shift&&this.anchor){const ids=this.items().map(x=>this.id(x)), a=ids.indexOf(this.anchor), b=ids.indexOf(id);
+        if(!ctrl) this.sel.clear(); if(a>=0&&b>=0) ids.slice(Math.min(a,b),Math.max(a,b)+1).forEach(x=>this.sel.add(x))}
+      else if(ctrl){this.sel.has(id)?this.sel.delete(id):this.sel.add(id); this.anchor=id}
+      else {this.sel=new Set([id]); this.anchor=id}
+      this.apply()};
+    document.addEventListener('mousemove',move); document.addEventListener('mouseup',up);
+  }
+}
+const activeTab=()=>document.querySelector('nav button.on').dataset.v;
+function selBar(html){const b=$('#selbar'); if(!html){b.style.display='none';return} b.innerHTML=html; b.style.display='flex'}
+
+const gSel=new Selector($('#dupScroll'),$('#groups'),'.card','g',{
+  ignore:'button,.m,.loc,input,select',
+  onOpen:id=>{const g=GCACHE[id], pv=document.querySelector(`.card[data-g="${id}"] .pv`); openLB(g.members.find(m=>m.id==pv.dataset.f))},
+  onChange:sel=>{ if(activeTab()!=='dup') return; if(!sel.size) return selBar('');
+    const save=[...sel].reduce((a,id)=>{const g=GCACHE[id]; return a+(g?g.size*(g.members.filter(m=>m.present).length-1):0)},0);
+    selBar(`<span><b>${sel.size}</b> groups selected · saves ${SZ(save)}</span>
+      <button class="primary" data-a="approve">Approve</button><button data-a="unapprove">Unapprove</button>
+      <button class="danger" data-a="delete" title="Delete every copy of these files permanently (Delete / D)">Delete permanently</button><button data-a="clear">Clear</button>`)}});
+
+const fSel=new Selector($('#filesScroll'),$('#files'),'.fc','f',{
+  ignore:'button,.loc,input,select',
+  onOpen:id=>openLB(FCACHE[id]),
+  onChange:sel=>{ if(activeTab()!=='files') return; if(!sel.size) return selBar('');
+    const fs=[...sel].map(id=>FCACHE[id]).filter(Boolean), dup=fs.filter(f=>f.gid).length;
+    selBar(`<span><b>${sel.size}</b> files · ${SZ(fs.reduce((a,f)=>a+f.size,0))}${dup<fs.length?` · ${fs.length-dup} unique`:''}</span>
+      <button data-a="reveal">Open in location</button><button data-a="copy">Copy paths</button>
+      <button data-a="keep" ${dup?'':'disabled'} title="Make these the KEEP copies of their duplicate groups">Keep these</button>
+      <button data-a="remove" ${dup?'':'disabled'} title="Mark these duplicate copies as REMOVE and approve them">Mark as REMOVE</button>
+      <button class="danger" data-a="delete" title="Delete these files and all their copies permanently (Delete / D)">Delete permanently</button>
+      <button data-a="clear">Clear</button>`)}});
+
+async function selAction(a){
+  if(activeTab()==='junk'){
+    if(a==='clear') return jSel.clear();
+    if(a==='reveal'){const r=await post('/api/reveal',{ids:[...jSel.sel]}); if(r.error) toast(esc(r.error)); return}
+    if(a==='delete') return permDelete('exact',[...jSel.sel]);
+  }
+  if(a==='delete') return activeTab()==='dup' ? permDelete('groups',[...gSel.sel]) : permDelete('files',[...fSel.sel]);
+  if(activeTab()==='dup'){
+    const ids=[...gSel.sel];
+    if(a==='clear') return gSel.clear();
+    await post('/api/groups_set',{ids,approved:a==='approve'?1:0});
+    ids.forEach(id=>{if(GCACHE[id]) GCACHE[id].approved=a==='approve'?1:0});
+    toast(`${a==='approve'?'Approved':'Unapproved'} ${ids.length} groups`);
+    gSel.clear(); loadStats(); loadSecs(); loadGroups(true); return;
+  }
+  const ids=[...fSel.sel], fs=ids.map(id=>FCACHE[id]).filter(Boolean);
+  if(a==='clear') return fSel.clear();
+  if(a==='reveal'){const r=await post('/api/reveal',{ids}); if(r.error) toast(esc(r.error)); return}
+  if(a==='copy'){await navigator.clipboard.writeText(fs.map(f=>f.path).join('\r\n')); return toast(`Copied ${fs.length} paths`)}
+  if(a==='remove'&&!confirm(`Mark ${fs.filter(f=>f.gid).length} duplicate files as REMOVE and approve them?\n\nUnique files are skipped. If every copy of a file is selected, one copy is kept.`)) return;
+  const r=await post('/api/files_action',{ids,action:a});
+  toast(`Updated ${r.groups} duplicate groups`+(r.unique_skipped?` · skipped ${r.unique_skipped} unique files`:'')+(r.all_selected?` · ${r.all_selected} groups had every copy selected, one copy kept`:''),6000);
+  await loadFiles(true); fSel.set(ids); loadStats(); loadTree();
+}
+$('#selbar').onclick=e=>{const b=e.target.closest('button[data-a]'); if(b) selAction(b.dataset.a)};
+const isDelKey=e=>!e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.key==='Delete'||e.key.toLowerCase()==='d');
+document.addEventListener('keydown',e=>{
+  if(e.target.closest('input,select,textarea')) return;
+  if($('#lb').classList.contains('on')){ if(isDelKey(e)&&LBF){e.preventDefault(); permDelete('files',[LBF.id])} return }
+  const S=activeTab()==='dup'?gSel:activeTab()==='files'?fSel:activeTab()==='junk'?jSel:null; if(!S) return;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault(); S.selectAll()}
+  else if(e.key==='Escape') S.clear();
+  else if(e.key==='Enter'&&S.sel.size) S.onOpen([...S.sel][0]);
+  else if(isDelKey(e)&&S.sel.size){e.preventDefault(); selAction('delete')}
+});
+
+
+// ---------------- permanent delete (every copy, everywhere)
+let deleting=false;
+async function permDelete(what, ids){
+  ids=ids.map(Number).filter(Boolean); if(!ids.length||deleting) return;
+  deleting=true;
+  try{
+    const p=await post('/api/delete',{what,ids,dry_run:1});
+    if(!p.files) return toast('Nothing to delete');
+    const n=ids.length, extra=p.files-n;
+    const pl=(k,w)=>`${k} ${w}${k===1?'':'s'}`;
+    const msg = what==='groups'
+      ? `Permanently delete ${pl(n,'duplicate group')} (every copy, in every folder)?\n\n${pl(p.files,'file')} · ${SZ(p.bytes)}\n\nThis cannot be undone.`
+      : `Permanently delete ${pl(n,'selected file')}${extra>0?` and ${extra} identical cop${extra>1?'ies':'y'} in other folders`:''}?\n\n${pl(p.files,'file')} · ${SZ(p.bytes)}\n\nThis cannot be undone.`;
+    if(!confirm(msg)) return;
+    const r=await post('/api/delete',{what,ids});
+    const gone=new Set(r.deleted_ids.map(String));
+    toast(`Deleted ${r.deleted} file${r.deleted===1?'':'s'} permanently (${SZ(r.bytes)})`+(r.skipped_count?` · skipped ${r.skipped_count}: ${esc(r.skipped.slice(0,2).map(x=>x[1]).join('; '))}`:''),7000);
+    if($('#lb').classList.contains('on')) $('#lb').onclick();
+    // drop deleted items in place, keeping the scroll position
+    document.querySelectorAll('#jlist .jr').forEach(el=>{if(gone.has(el.dataset.f)){el.remove();jSel.sel.delete(el.dataset.f);delete JCACHE[el.dataset.f]}});
+    if(junkLoaded) api('/api/junk').then(r=>{JCATS=r.cats;renderJcats()});
+    document.querySelectorAll('#files .fc').forEach(el=>{if(gone.has(el.dataset.f)){el.remove();fSel.sel.delete(el.dataset.f);delete FCACHE[el.dataset.f]}});
+    document.querySelectorAll('#groups .card').forEach(el=>{const g=GCACHE[el.dataset.g]; if(!g) return;
+      g.members.forEach(m=>{if(gone.has(String(m.id))){m.present=0;m.deleted_at=1}});
+      if(g.members.filter(m=>m.present).length<2){el.remove();gSel.sel.delete(el.dataset.g)} else {el.outerHTML=groupCard(g)}});
+    gSel.apply(); fSel.apply(); loadStats(); loadSecs(); if(filesLoaded) loadTree();
+  } finally { deleting=false }
+}
+$('#btnEmpty').onclick=async()=>{
+  const s=await api('/api/stats');
+  if(!confirm(`Permanently delete the ${s.moved[0]} files (${GB(s.moved[1])}) in ${ROOT.slice(0,2)}\\_to_delete?\n\nThis cannot be undone.`))return;
+  const r=await post('/api/empty_staging',{}); toast(`Deleted ${r.deleted} files (${GB(r.bytes)})`+(r.failed.length?` · ${r.failed.length} failed`:''),6000);
+  refreshAll();
+};
+
+// ---------------- refresh DB (rescan in the background, keeps choices)
+let scanTimer=null;
+async function pollScan(){
+  const st=await api('/api/rescan_status');
+  const last=(st.lines.filter(l=>l.trim()).pop()||'starting…').trim();
+  if(st.running){ $('#btnRescan').textContent='Scanning…'; $('#btnRescan').disabled=true; toast(esc(last),60000); scanTimer=setTimeout(pollScan,700); return }
+  scanTimer=null; $('#btnRescan').textContent='Refresh DB'; $('#btnRescan').disabled=false;
+  if(st.error){ toast('Refresh failed: '+esc(st.error),10000); return }
+  const inv=(st.lines.find(l=>l.startsWith('[1/3]'))||'').replace(/^\[1\/3\] Inventory: /,'').replace(/ - \d+s$/,'');
+  const grp=(st.lines.find(l=>l.startsWith('[3/3]'))||'').replace(/^\[3\/3\] /,'').replace(/\. Done in.*/,'');
+  toast(`Database refreshed · ${esc(inv)} · ${esc(grp)}`,8000);
+  refreshAll();
+}
+$('#btnRescan').onclick=async()=>{ await post('/api/rescan',{}); pollScan() };
+api('/api/rescan_status').then(st=>{ if(st.running) pollScan() });
+
+// ---------------- junk files
+let JCATS=[], jCur='', jOff=0, JCACHE={}, jChecked=null, junkLoaded=false;
+async function loadJunk(){
+  const r=await api('/api/junk'); JCATS=r.cats;
+  if(!jChecked) jChecked=new Set(JCATS.filter(c=>c.default_on).map(c=>c.id));
+  renderJcats(); loadSys(); if($('#jPanel').style.display!=='none'&&jCur) loadJfiles(true);
+}
+function renderJcats(){
+  const order=[...JCATS.filter(c=>c.n),...JCATS.filter(c=>!c.n)];
+  $('#jcats').innerHTML=order.map(c=>`<div class="jc ${jChecked.has(c.id)&&c.n?'on':''} ${c.n?'':'zero'}" data-c="${c.id}">
+    <input type="checkbox" ${jChecked.has(c.id)&&c.n?'checked':''} ${c.n?'':'disabled'}>
+    <div class="jb"><div class="jt">${esc(c.title)} <span class="risk ${c.risk}">${c.risk==='safe'?'SAFE':c.risk==='edits'?'LOSES EDITS':'REVIEW'}</span></div>
+    <div class="jm"><span><b>${SZ(c.bytes)}</b> · ${c.n.toLocaleString()} files</span>${c.n?`<button class="vf" data-v="${c.id}">View files</button>`:''}</div>
+    <div class="jd">${esc(c.desc)}</div></div></div>`).join('');
+  const sel=JCATS.filter(c=>jChecked.has(c.id)&&c.n), n=sel.reduce((a,c)=>a+c.n,0), b=sel.reduce((a,c)=>a+c.bytes,0);
+  $('#jDel').textContent = n ? `Clean ${SZ(b)} (${n.toLocaleString()} files)` : 'Nothing to clean';
+  $('#jDel').disabled=!n;
+}
+$('#jcats').onclick=e=>{const d=e.target.closest('.jc'); if(!d||d.classList.contains('zero')) return; const id=d.dataset.c;
+  if(e.target.closest('.vf')){ jCur=id; $('#jPanel').style.display=''; loadJfiles(true).then(()=>$('#jPanel').scrollIntoView({behavior:'smooth'})); return }
+  jChecked.has(id)?jChecked.delete(id):jChecked.add(id); renderJcats()};
+$('#jClose').onclick=()=>{$('#jPanel').style.display='none'; jSel.clear()};
+async function loadJfiles(reset){
+  if(reset){jOff=0;$('#jlist').innerHTML='';JCACHE={};jSel.clear()}
+  const c=JCATS.find(x=>x.id===jCur); $('#jTitle').textContent=c?c.title:'';
+  const r=await api('/api/junk/files?'+qs({cat:jCur,q:$('#jQ').value.trim(),limit:300,offset:jOff}));
+  r.rows.forEach(f=>JCACHE[f.id]=f);
+  $('#jlist').insertAdjacentHTML('beforeend',r.rows.map(f=>`<div class="jr" data-f="${f.id}" title="${esc(f.path)}"><span class="jn">${esc(f.name)}</span><span class="jf">${esc(f.folder)}</span><span class="js">${SZ(f.size)}</span>${locBtn(f.id)}</div>`).join(''));
+  jOff+=r.rows.length; $('#jInfo').textContent=`${r.total.toLocaleString()} files · ${SZ(r.bytes)}`;
+  $('#moreJ').style.display=jOff<r.total?'block':'none'; jSel.apply();
+  if(!r.total) $('#jlist').innerHTML='<div class="empty">Nothing here.</div>';
+}
+$('#moreJ').onclick=()=>loadJfiles(false);
+
+// Windows thumbnail cache (what Disk Cleanup calls "Thumbnails")
+async function loadSys(){
+  const r=await api('/api/thumbcache');
+  $('#jsys').innerHTML=`<div class="jc sysc"><div class="jb">
+    <div class="jt">Windows thumbnail cache <span class="risk safe">SAFE</span></div>
+    <div class="jm"><span><b>${SZ(r.bytes)}</b> · ${r.files} cache files</span></div>
+    <div class="jd">Thumbnails Explorer keeps for every folder you have opened. Clearing them works like Disk Cleanup › Thumbnails:
+      Explorer simply rebuilds them when you open a folder again (RAW files with fiv's faster provider). No photo is touched.</div>
+    ${r.error?`<div class="jd" style="color:var(--rm)">${esc(r.error)}</div>`:''}
+    <button class="danger" id="sysClear" ${r.error?'disabled':''}>Clear thumbnail cache</button></div></div>`;
+  const b=$('#sysClear'); if(b) b.onclick=async()=>{
+    if(!confirm(`Clear Windows' thumbnail cache (${SZ(r.bytes)})?\n\nExplorer will rebuild thumbnails the next time you open each folder. Your photos are not touched.`)) return;
+    b.disabled=true; b.textContent='Clearing…';
+    const x=await post('/api/thumbcache/clear',{});
+    toast(x.error?('Failed: '+esc(x.error)):`Thumbnail cache cleared · freed ${SZ(x.freed)} (now ${SZ(x.after)})`,7000);
+    loadSys();
+  };
+}
+$('#jlist').onclick=e=>{const lc=e.target.closest('.loc'); if(lc) reveal(lc.dataset.loc)};
+let qtj; $('#jQ').oninput=()=>{clearTimeout(qtj);qtj=setTimeout(()=>loadJfiles(true),300)};
+const jSel=new Selector($('#jScroll'),$('#jlist'),'.jr','f',{
+  ignore:'button,.loc,input',
+  onOpen:id=>reveal(id),
+  onChange:sel=>{ if(activeTab()!=='junk') return; if(!sel.size) return selBar('');
+    const b=[...sel].reduce((a,id)=>a+(JCACHE[id]?.size||0),0);
+    selBar(`<span><b>${sel.size}</b> files · ${SZ(b)}</span><button data-a="reveal">Open in location</button>
+      <button class="danger" data-a="delete" title="Delete these files permanently (Delete / D)">Delete permanently</button><button data-a="clear">Clear</button>`)}});
+$('#jDel').onclick=async()=>{
+  const cats=JCATS.filter(c=>jChecked.has(c.id)&&c.n);
+  if(!cats.length) return;
+  const p=await post('/api/delete',{what:'junk',cats:cats.map(c=>c.id),dry_run:1});
+  const risky=cats.filter(c=>c.risk!=='safe').map(c=>c.title);
+  if(!confirm(`Clean ${SZ(p.bytes)} (${p.files.toLocaleString()} files)?\n\n${cats.map(c=>'• '+c.title).join('\n')}`+
+    (risky.length?`\n\nWarning: ${risky.join(', ')} contain editing work.`:'')+`\n\nThis deletes them permanently.`)) return;
+  const btn=$('#jDel'); btn.disabled=true; btn.textContent='Cleaning…';
+  const r=await post('/api/delete',{what:'junk',cats:cats.map(c=>c.id)});
+  toast(`Cleaned ${SZ(r.bytes)} · ${r.deleted.toLocaleString()} files deleted`+(r.skipped_count?` · skipped ${r.skipped_count} (changed since last scan)`:''),8000);
+  loadStats(); await loadJunk(); if(filesLoaded) loadTree();
+};
+
+// ---------------- tabs
+let filesLoaded=false;
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.view').forEach(v=>{v.classList.remove('on');v.style.display=''});
+  const v=$('#v-'+b.dataset.v); v.classList.add('on'); if(b.dataset.v==='log'){v.style.display='block';loadLog()}
+  if(b.dataset.v==='files'&&!filesLoaded){filesLoaded=true;loadTree().then(()=>loadFiles(true))}
+  if(b.dataset.v==='junk'&&!junkLoaded){junkLoaded=true;loadJunk()}
+  selBar(''); ({dup:gSel,files:fSel,junk:jSel})[b.dataset.v]?.apply()};
+
+async function refreshAll(){await loadStats();loadSecs();loadGroups(true);if(filesLoaded){loadTree();loadFiles(true)}if(junkLoaded)loadJunk()}
+loadStats().then(()=>{loadSecs();loadGroups(true)});
+</script>
+</body>
+</html>

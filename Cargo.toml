@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["file-manager", "fiv", "fiv-core", "fiv-shell"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# image decoding is painfully slow without optimisations, even in debug builds
+[profile.dev.package."*"]
+opt-level = 3

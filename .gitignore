@@ -1,0 +1,7 @@
+/target/
+# runtime data of file-manager (never commit a scan of your drive)
+*.db
+*.db-journal
+thumbs/
+# local tool settings
+.claude/

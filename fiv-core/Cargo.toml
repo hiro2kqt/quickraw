@@ -1,0 +1,9 @@
+[package]
+name = "fiv-core"
+version = "0.1.0"
+edition = "2021"
+description = "Shared image code for fiv: RAW preview extraction, WIC reduced-size decoding, EXIF orientation"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "tiff", "bmp", "ico"] }
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com"] }
